@@ -312,6 +312,49 @@ function ownNumber(person: string | null, sock?: Socket | null): string | null {
   }
 }
 
+/** Numbers WhatsApp already answered for since the start, so a reconnect does not ask again. */
+const keyed = new Set<string>();
+const KEYED_WAIT_MS = 5_000;
+
+/** The numbers as WhatsApp keys them. Its id can differ from the number people write (an Argentine mobile is 549…,
+ *  written 54…), and no rule here can know which: WhatsApp itself says. One it does not know, or no answer in time: as typed. */
+async function asKeyed(sock: Socket, numbers: string[]): Promise<string[]> {
+  return Promise.all(
+    numbers.map(async (n) => {
+      if (keyed.has(n)) return n;
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        const found = await Promise.race([sock.onWhatsApp(n), new Promise<undefined>((ok) => (timer = setTimeout(() => ok(undefined), KEYED_WAIT_MS)))]);
+        const real = numberOfJid(found?.find((x) => x.exists)?.jid);
+        if (real) keyed.add(real);
+        return real ?? n;
+      } catch {
+        return n;
+      } finally {
+        clearTimeout(timer);
+      }
+    }),
+  );
+}
+
+/** Brings a saved allowlist to the numbers as WhatsApp keys them (typed before the line was linked). */
+async function keyAllow(person: string | null, sock: Socket) {
+  const before = readConfig(person).allow;
+  const after = await asKeyed(sock, before);
+  if (after.every((n, i) => n === before[i])) return;
+  // The person may have changed the list while WhatsApp answered: only the numbers still on it are replaced.
+  const real = new Map(before.map((n, i) => [n, after[i]]));
+  writeConfig(person, { allow: [...new Set(readConfig(person).allow.map((n) => real.get(n) ?? n))] });
+}
+
+/** The person sets who may write to their agent, saved as WhatsApp keys each number while the line is up. */
+export async function allowNumbers(ctx: Ctx, numbers: unknown): Promise<WaConfig> {
+  const list = (Array.isArray(numbers) ? numbers : [numbers]).map(normalizeNumber);
+  const c = conns.get(keyOf(readConfig(ctx.person).line ?? ctx.person));
+  if (byAgent(ctx) || !c?.sock || c.state !== 'connected' || !list.every((n) => n !== null)) return setAllow(ctx, numbers);
+  return setAllow(ctx, await asKeyed(c.sock, list));
+}
+
 /** Whether the person's WhatsApp link is up (their chat's messages reach them there). */
 export const whatsappLive = (person: string | null) => conns.get(keyOf(readConfig(person).line ?? person))?.state === 'connected';
 
@@ -473,8 +516,26 @@ async function connect(person: string | null, opts: { pair?: string | null; fres
   let asked = false;
   let settled = () => {};
   const open = new Promise<void>((ok) => (settled = ok));
+  // Linked with the person's own WhatsApp (a QR code scanned with it): log out again at once, nothing is read.
+  const refuseOwn = () => {
+    console.log(`[whatsapp] ${key}: linked with the person's own number; logged out again`);
+    conn.stopped = true;
+    conn.state = 'off';
+    conn.qr = undefined;
+    conn.code = undefined;
+    conn.error = OWN_NUMBER_LINK;
+    dropQrFile(conn);
+    void sock
+      .logout()
+      .catch(() => {})
+      .finally(() => {
+        sock.end(undefined);
+        fs.rmSync(authDir(person), { recursive: true, force: true });
+      });
+  };
+  const linkedOwn = () => isOwnNumber(readConfig(person), ownNumber(person, sock));
   sock.ev.on('connection.update', (u) => {
-    if (u.connection === 'open' || u.connection === 'close') settled();
+    if (u.connection === 'close') settled();
     if (conn.stopped) return;
     if (u.qr) {
       conn.qr = u.qr;
@@ -488,23 +549,10 @@ async function connect(person: string | null, opts: { pair?: string | null; fres
       }
     }
     if (u.connection === 'open') {
-      // Linked with the person's own WhatsApp (a QR code scanned with it): log out again at once, nothing is read.
-      if (conn.fresh && isOwnNumber(readConfig(person), ownNumber(person, sock))) {
-        console.log(`[whatsapp] ${key}: linked with the person's own number; logged out again`);
-        conn.stopped = true;
-        conn.state = 'off';
-        conn.qr = undefined;
-        conn.code = undefined;
-        conn.error = OWN_NUMBER_LINK;
-        dropQrFile(conn);
-        void sock
-          .logout()
-          .catch(() => {})
-          .finally(() => {
-            sock.end(undefined);
-            fs.rmSync(authDir(person), { recursive: true, force: true });
-          });
-        return;
+      const fresh = conn.fresh;
+      if (fresh && linkedOwn()) {
+        settled();
+        return refuseOwn();
       }
       conn.fresh = false;
       conn.state = 'connected';
@@ -515,6 +563,13 @@ async function connect(person: string | null, opts: { pair?: string | null; fres
       conn.tries = 0;
       console.log(`[whatsapp] ${key}: connected as ${ownNumber(person, sock) ?? '?'}`);
       void setAvatar(person, sock);
+      // Waiting messages are checked against the allowlist only once its numbers are the ones WhatsApp uses.
+      void keyAllow(person, sock)
+        .then(() => {
+          if (fresh && !conn.stopped && linkedOwn()) refuseOwn();
+        })
+        .catch((e) => console.error(`[whatsapp] ${key}: ${(e as Error).message}`))
+        .finally(settled);
     }
     if (u.connection === 'close') {
       const code = (u.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
@@ -621,11 +676,17 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage, told:
   const lineCfg = readConfig(line);
   const msg = inner(m.message);
   const plain = (msg?.conversation ?? msg?.extendedTextMessage?.text ?? '').trim();
-  const who = from ? whoWrites(lineCfg, line, from, plain) : null;
+  let who = from ? whoWrites(lineCfg, line, from, plain) : null;
+  // A guest typed their number before any line of theirs could ask WhatsApp for it: ask now, with a valid code only.
+  const inv = from && !who && !resent ? liveInvite(lineCfg, plain) : null;
+  if (from && inv) {
+    await keyAllow(inv.person, sock);
+    who = whoWrites(lineCfg, line, from, plain);
+  }
   // The owner's own devices could state any sender in a resend: such a message never joins or reaches a guest.
   if (!who || (who.person !== line && (resent || !getPerson(who.person ?? '')))) {
     // A valid code from a number its person has not allowed: say what to do, join nothing.
-    if (from && !who && !resent && liveInvite(lineCfg, plain)) await sock.sendMessage(k.remoteJid!, { text: JOIN_ALLOW_FIRST }).catch(() => {});
+    if (inv && !who) await sock.sendMessage(k.remoteJid!, { text: JOIN_ALLOW_FIRST }).catch(() => {});
     console.log(`[whatsapp] ${keyOf(line)}: ignored a message from a number not on the allowlist`);
     return;
   }

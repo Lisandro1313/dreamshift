@@ -356,3 +356,58 @@ test('messages that waited while Dreamshift was away run in order before a live 
     wa.setBaileysForTest(null);
   }
 });
+
+test('allowlist: a number WhatsApp keys differently from the way it is typed is saved as WhatsApp keys it', async () => {
+  const person = { person: 'juan', actor: { kind: 'person', person: 'juan' } } as const;
+  // Made-up Argentine mobiles: people write 54 11 …, WhatsApp names the sender 549 11 …
+  const typed = '541155550100';
+  const real = '5491155550100';
+  wa.setAllow(person, [typed]); // step 1 of the setup: before the line is linked
+  const fake = fakeBaileys('15550188');
+  const asked: string[] = [];
+  const onWhatsApp = async (n: string) => {
+    asked.push(n);
+    if (n === '15550122') throw new Error('timed out');
+    return n === '15550111' ? [] : [{ jid: `${n.replace(/^54(?!9)/, '549')}@s.whatsapp.net`, exists: true }];
+  };
+  const make = fake.mock.makeWASocket;
+  wa.setBaileysForTest({ ...fake.mock, makeWASocket: () => Object.assign(make(), { onWhatsApp }) } as never);
+  try {
+    const linking = wa.link('juan');
+    await until('the socket listens', () => fake.handlers['messages.upsert']);
+    fake.handlers['connection.update']({ qr: 'qr-data' });
+    await linking;
+    // A message that waited at WhatsApp is not checked before the number is known.
+    fake.handlers['messages.upsert']({ type: 'append', messages: [{ key: { id: 'm1', remoteJid: `${real}@s.whatsapp.net`, fromMe: false }, message: { conversation: '/help' }, messageTimestamp: Math.floor(Date.now() / 1000) }] });
+    fake.handlers['connection.update']({ connection: 'open' });
+    await until('the message answered', () => fake.sent.some((t) => /Numbers answer/.test(t)));
+    assert.deepEqual(wa.readConfig('juan').allow, [real]);
+    // Added while linked: saved as WhatsApp keys it at once. Unknown to WhatsApp or no answer: kept as typed.
+    await wa.allowNumbers(person, ['+54 11 5555-0100', '+54 11 5555-0133', '+1 555 0111', '+1 555 0122']); // private-scan: allow made-up number
+    assert.deepEqual(wa.readConfig('juan').allow, [real, '5491155550133', '15550111', '15550122']);
+    await assert.rejects(wa.allowNumbers(person, ['12']), /country code/);
+    assert.ok(!asked.includes('12'));
+  } finally {
+    await wa.unlink('juan');
+    wa.setBaileysForTest(null);
+  }
+});
+
+test('the own WhatsApp number is refused as the linked one, also typed another way than WhatsApp keys it', async () => {
+  const person = { person: 'kai', actor: { kind: 'person', person: 'kai' } } as const;
+  wa.setAllow(person, ['541155550177']);
+  const own = fakeBaileys('5491155550177');
+  const make = own.mock.makeWASocket;
+  wa.setBaileysForTest({ ...own.mock, makeWASocket: () => Object.assign(make(), { onWhatsApp: async () => [{ jid: '5491155550177@s.whatsapp.net', exists: true }] }) } as never);
+  try {
+    const linking = wa.link('kai');
+    await until('the socket listens', () => own.handlers['connection.update']);
+    own.handlers['connection.update']({ qr: 'qr-data' });
+    await linking;
+    own.handlers['connection.update']({ connection: 'open' });
+    await until('logged out again', () => own.calls.logout === 1);
+    assert.match((await wa.status('kai')).error ?? '', /your own WhatsApp number/);
+  } finally {
+    wa.setBaileysForTest(null);
+  }
+});

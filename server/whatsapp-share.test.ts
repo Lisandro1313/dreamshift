@@ -219,3 +219,30 @@ test('logged out on the phone: the shares end, and a number linked later sends t
     wa.setBaileysForTest(null);
   }
 });
+
+test('a guest whose number WhatsApp keys differently from the way it is typed joins with the code', async () => {
+  const owner = { person: 'owner', actor: { kind: 'person', person: 'owner' } } as const;
+  const guest = { person: 'guest', actor: { kind: 'person', person: 'guest' } } as const;
+  const real = '5491155550144'; // a made-up Argentine mobile, typed as 54 11 …
+  wa.setAllow(owner, ['+1 555 0100']);
+  wa.setAllow(guest, ['+54 11 5555-0144']); // private-scan: allow made-up number
+  const line = fakeBaileys(LINE);
+  const make = line.mock.makeWASocket;
+  const onWhatsApp = async (n: string) => [{ jid: jid(n === '541155550144' ? real : n), exists: true }];
+  wa.setBaileysForTest({ ...line.mock, makeWASocket: (c: never) => Object.assign(make(c), { onWhatsApp }) } as never);
+  try {
+    const linking = wa.link('owner');
+    await until('the socket listens', () => line.handlers['messages.upsert']);
+    line.handlers['connection.update']({ qr: 'qr' });
+    await linking;
+    line.handlers['connection.update']({ connection: 'open' });
+    const { code } = wa.invite(owner, 'guest');
+    line.handlers['messages.upsert']({ type: 'notify', messages: [{ key: { id: 'ar1', remoteJid: jid(real), fromMe: false }, message: { conversation: code }, messageTimestamp: Math.floor(Date.now() / 1000) }] });
+    await until('an answer', () => line.sent.some((s) => s.to === jid(real)));
+    assert.match(line.sent.find((s) => s.to === jid(real))!.text, /Welcome, Guest/);
+    assert.deepEqual(wa.readConfig('guest').allow, [real]);
+  } finally {
+    await wa.unlink('owner');
+    wa.setBaileysForTest(null);
+  }
+});

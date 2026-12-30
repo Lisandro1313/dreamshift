@@ -13,7 +13,7 @@
 import { byAgent } from '../ctx.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { invite, link, newChat, react, sendText, setAllow, status, summary, unlink, whatsappAvailable } from '../whatsapp.ts';
+import { allowNumbers, invite, link, newChat, react, sendText, status, summary, unlink, whatsappAvailable } from '../whatsapp.ts';
 import { chatSummary } from '../channels.ts';
 
 export function register(router: Router) {
@@ -46,7 +46,7 @@ export function register(router: Router) {
         if (parts[2] === 'allow') {
           // The allowlist is the door to the agent: only the person's own click changes it, never an agent.
           if (byAgent(ctx)) return json(res, 403, { error: 'Only you can change who may write to your agent: Settings › Messenger apps › WhatsApp. Suggest the number to the person on a card.' });
-          setAllow(ctx, body.numbers);
+          await allowNumbers(ctx, body.numbers);
           return json(res, 200, await status(person));
         }
         if (parts[2] === 'send') return json(res, 200, await sendText(person, body.text, body.media));
