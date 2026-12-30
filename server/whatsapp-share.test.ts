@@ -25,7 +25,7 @@ process.env.TASKDESK_RUNAS_SUDO = stub;
 
 const wa = await import('./whatsapp.ts');
 const { until } = await import('./testuntil.ts');
-const { isMultiplayer } = await import('./people.ts');
+const { dropPerson, isMultiplayer } = await import('./people.ts');
 const { say } = await import('./channels.ts');
 
 const LINE = '15550111'; // the number the owner linked
@@ -218,4 +218,25 @@ test('logged out on the phone: the shares end, and a number linked later sends t
     await wa.unlink('owner');
     wa.setBaileysForTest(null);
   }
+});
+
+// Last: it takes the owner off the server.
+test('the owner is removed from the server: the shares end, also when that happened before this start', async () => {
+  const share = () => {
+    const save = (p: string, c: object) => fs.writeFileSync(path.join(data, 'whatsapp', p, 'config.json'), JSON.stringify(c));
+    save('owner', { allow: ['15550100'], guests: { [GUEST_PHONE]: 'guest' }, invites: { 'TD-0A1B2C3D': { person: 'guest', until: Date.now() + 60_000 } } });
+    save('guest', { allow: [GUEST_PHONE], line: 'owner', replyTo: jid(GUEST_PHONE) });
+  };
+  const ended = async (when: string) => {
+    assert.equal((await wa.status('guest')).line, undefined, `${when}: the guest is off the line`);
+    assert.deepEqual(wa.readConfig('guest').allow, [GUEST_PHONE], `${when}: their own list stays`);
+    assert.deepEqual(wa.readConfig('owner').guests, {}, when);
+    assert.deepEqual(wa.readConfig('owner').invites, {}, when);
+  };
+  share();
+  assert.equal(dropPerson('owner'), true);
+  await ended('at the removal');
+  share();
+  wa.startWhatsApp(['guest']);
+  await ended('at the start');
 });

@@ -27,7 +27,7 @@ import { DATA_DIR, type ChatEvent } from './store.ts';
 import { backfill } from './chatlog.ts';
 import { chatTaskId, inbound, inOrder, MISSED_MAX, newChat as newChatCore, outgoingMd, overMaxFile, ownWords, registerChannel, runsLate, saveFile, say, startChannels, toChatText, type Channel, type InMsg } from './channels.ts';
 import { MEDIA_MAX, readMediaFor, uploadsDir } from './routes/media.ts';
-import { getPerson } from './people.ts';
+import { getPerson, onPersonRemoved } from './people.ts';
 import { setAside } from './setaside.ts';
 import { isInside } from './safefile.ts';
 import { writeFileAtomic, writeFileAtomicAsync } from '../kit/lib/writeatomic.cjs';
@@ -427,6 +427,9 @@ function endShares(person: string | null) {
   writeConfig(person, { guests: {}, invites: {} });
 }
 
+// They end with the line's owner too: once the owner is off the server, a guest can link a number of their own again.
+onPersonRemoved(endShares);
+
 /** Forgets the chat task: the next message starts a fresh one. */
 export const newChat = newChatCore;
 
@@ -741,6 +744,9 @@ registerChannel(whatsappChannel);
 /** Starts the links saved before (after a restart) and the shared chat (channels.ts). */
 export function startWhatsApp(people: (string | null)[]) {
   for (const p of people) {
+    // The line's owner left the server while nothing here ended the shares (an older version, people.json by hand).
+    const { line } = readConfig(p);
+    if (line && !getPerson(line)) endShares(line);
     try {
       const n = backfill(p, outgoing);
       if (n) console.log(`[whatsapp] ${keyOf(p)}: chat log filled with ${n} earlier messages`);
