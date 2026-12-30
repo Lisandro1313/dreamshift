@@ -383,13 +383,7 @@ export async function link(person: string | null, phone?: unknown): Promise<WaSt
   if (old?.state === 'connecting' && old.tries < 3) return status(person);
   // Otherwise this is a new link: keys left from a link that was never finished (a code that ran out) would make
   // WhatsApp refuse the connection, so the link starts clean.
-  if (old) {
-    old.stopped = true;
-    dropQrFile(old);
-    clearTimeout(old.retry);
-    old.sock?.end(undefined);
-    conns.delete(keyOf(person));
-  }
+  stop(person);
   fs.rmSync(authDir(person), { recursive: true, force: true });
   await connect(person, { pair, fresh: true });
   // Wait a moment for the QR code (or the pairing code) to arrive.
@@ -399,6 +393,17 @@ export async function link(person: string | null, phone?: unknown): Promise<WaSt
     await new Promise((r) => setTimeout(r, 250));
   }
   return status(person);
+}
+
+/** Ends the connection; the link's keys stay. */
+function stop(person: string | null) {
+  const c = conns.get(keyOf(person));
+  if (!c) return;
+  c.stopped = true;
+  dropQrFile(c);
+  clearTimeout(c.retry);
+  c.sock?.end(undefined);
+  conns.delete(keyOf(person));
 }
 
 /** Logs the linked device out and forgets its keys. */
@@ -697,6 +702,7 @@ export const whatsappChannel: Channel = {
   available: whatsappAvailable,
   live: (person) => whatsappLive(person),
   linked: (person) => linked(readConfig(person).line ?? person),
+  stop,
   format: toWhatsApp,
   maxLen: 3500,
   // Documents up to 100 MB, like the other messengers (WhatsApp itself sends up to 2 GB; a download is held in memory).
