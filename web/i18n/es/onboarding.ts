@@ -1103,8 +1103,8 @@ export const ES_ONBOARDING: Record<string, string> = {
   "iPhone: point the Camera at it, it opens the App Store.": "iPhone: apunta con la Cámara y abrirá la App Store.",
   "Open in the App Store": "Abrir en la App Store",
   "Or try the beta on TestFlight": "O prueba la beta en TestFlight",
-  "Android: Google Play is coming soon; until then, build it yourself.": "Android: Google Play llegará pronto; hasta entonces, compílala tú mismo.",
-  "How to build the Android app": "Cómo compilar la app de Android",
+  "Android: open in Google Play": "Android: abrir en Google Play",
+  "Or try the Android beta": "O prueba la beta de Android",
   // "Connect using phone" (web/ServerWizard.tsx invite screen)
   "Show a new code": "Mostrar un código nuevo",
   "QR code to connect this computer from your phone": "Código QR para conectar este ordenador desde tu teléfono",
@@ -1147,4 +1147,8 @@ export const ES_ONBOARDING: Record<string, string> = {
   "More agents ({n})": "Más agentes ({n})",
   "Sign in with {name}": "Iniciar sesión con {name}",
   "Start {name} and load a model before connecting.": "Inicia {name} y carga un modelo antes de conectar.",
+  "Pick a location in Europe (Germany or Finland): that is where the plan is cheapest.": "Elige una ubicación en Europa (Alemania o Finlandia): allí el plan es más barato.",
+  "Pick a location in Europe (Germany or Finland) if you can: the same plan costs several times more in the US and Singapore.": "Si puedes, elige una ubicación en Europa (Alemania o Finlandia): el mismo plan cuesta varias veces más en EE. UU. y Singapur.",
+  "The website’s browser console often blocks pasting. Then open your computer’s terminal and sign in with SSH (ssh root@ and the server’s IP address), or let Dreamshift set it up with an API key.": "La consola del navegador de la web suele bloquear el pegado. Entonces abre el terminal de tu computadora e inicia sesión por SSH (ssh root@ y la dirección IP del servidor), o deja que Dreamshift lo configure con una clave de API.",
+  "Pasting does not work in the browser console of some hosting companies (Hetzner’s, for one). Then open your computer’s terminal, sign in with ssh root@ and the server’s IP address, and paste it there. Or go back and let Dreamshift create the server for you.": "En la consola del navegador de algunos proveedores (por ejemplo Hetzner) no se puede pegar. Entonces abre el terminal de tu computadora, inicia sesión con ssh root@ y la dirección IP del servidor, y pégalo allí. O vuelve atrás y deja que Dreamshift cree el servidor por ti.",
 };

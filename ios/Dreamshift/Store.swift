@@ -1578,9 +1578,23 @@ final class Store: ObservableObject {
     /// Undo of Archive (and of Back to Bots): `t` is the chat from before it. The service's `restore` puts back its
     /// state, its reminder with the follow-up, and a turn that was running goes on, the same call as the web's Undo.
     func undoArchive(_ t: TaskItem) async {
+        await run(t.id, "restore", body: Self.archiveBack(t))
+    }
+    /// The body of `restore` that takes an archive of `t` back.
+    private static func archiveBack(_ t: TaskItem) -> [String: Any] {
         // Working between turns: the archive's stop ended that, so it comes back Stopped, with Resume, as on the web.
         let stopped = t.status == "working" && !t.busy
-        await run(t.id, "restore", body: Self.restoreBody(t, status: stopped ? "input" : t.status, pending: stopped ? "stopped" : t.pending, resume: t.busy))
+        return restoreBody(t, status: stopped ? "input" : t.status, pending: stopped ? "stopped" : t.pending, resume: t.busy)
+    }
+
+    /// Archive (and Back to Bots, To Scheduled) from the list, a row's swipe and menu: the toast says so, with Undo, as
+    /// Android's `listAction`. `t` is the chat from before it. Undo stays in the list, it does not open the chat.
+    func archive(_ t: TaskItem) async {
+        guard await run(t.id, "archive") else { return }
+        let what = t.isStandingBot ? tr("Back in Bots") : t.isWorkflow ? tr("Back in Scheduled") : tr("Archived")
+        undoable(what, icon: "archivebox", gone: tr("The chat is gone already.")) { [weak self] in
+            try await self?.perform(t.id, "restore", body: Self.archiveBack(t))
+        }
     }
 
     /// Unremind (the list's swipe and menu, the chat's clock and H): the chat is back at once, with Undo. `t` is the
