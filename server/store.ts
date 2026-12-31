@@ -811,6 +811,8 @@ export type Undo = {
    *  says so: Undo (`restore`, the phones' `unremind`) deletes that chat while the row is still the last one here and
    *  the chat still waits. Gone once used or with the next split. */
   split?: { task: string; row: string };
+  /** The cards Archive of a scheduled chat or Back to Bots closed: Undo opens them again. Gone once it leaves Archive. */
+  cards?: string[];
 };
 
 /** The task's Undo record with `part` changed (an undefined key removes that part); undefined once nothing is left. */
@@ -880,7 +882,7 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (task.status === 'archived') {
     if (!wasArchived) task.archivedAt = now;
   } else delete task.archivedAt;
-  if (wasArchived && (task.status !== 'archived' || 'remindAt' in patch || wasOwner !== task.owner)) task.undo = undoWith(task, { sideReminder: undefined, stopped: undefined });
+  if (wasArchived && (task.status !== 'archived' || 'remindAt' in patch || wasOwner !== task.owner)) task.undo = undoWith(task, { sideReminder: undefined, stopped: undefined, cards: undefined });
   if (!task.undo) delete task.undo;
   // Archiving a task with a schedule (or sending a standing Bot Back to Bots) puts its open cards away: the person
   // decided, and an archived workflow or idle Bot with an open card would stay under Needs input (viewOf in push.ts,
@@ -901,10 +903,14 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   }
   if (closing) {
     const why = backToBotsClose ? 'Back to Bots' : 'Archived';
+    const cards: string[] = [];
     for (const e of storedEvents(id)) {
       if (e.kind === 'ask' && !e.answered && !e.closed && !isTakeover(e)) patchEvent(id, e.id, { answered: true, closed: why, mac: {} });
-      if (e.kind === 'stack' && !e.closed && stackWaits(e)) patchEvent(id, e.id, { closed: why });
+      else if (e.kind === 'stack' && !e.closed && stackWaits(e)) patchEvent(id, e.id, { closed: why });
+      else continue;
+      cards.push(e.id);
     }
+    updateTask(id, { undo: undoWith(task, { cards: cards.length ? cards : undefined }) });
   }
   return task;
 }
@@ -931,7 +937,14 @@ export const comeBack = (t: Pick<Task, 'undo'>) => ({ status: 'input' as const, 
 /** Undo or Restore that takes an archived main chat out of Archive: its side chats come back with the reminders they
  *  had (updateTask alone brings them back without). Call before the updateTask that leaves Archive. */
 export function leaveArchiveByUndo(t: Task) {
+  if (t.status === 'archived') reopenCards(t);
   if (t.status === 'archived' && t.archivedAt && !t.sideOf) bringBackSideChats(t.id, t.archivedAt, true);
+}
+
+/** Undo of Archive or Back to Bots: the cards it closed are open again. */
+export function reopenCards(t: Task) {
+  for (const id of t.undo?.cards ?? []) patchEvent(t.id, id, { answered: undefined, closed: undefined });
+  updateTask(t.id, { undo: undoWith(t, { cards: undefined }) });
 }
 
 /** Startup migrations (migrate.ts): `fn` changes a task in place and returns true when it did. No updatedAt, no
