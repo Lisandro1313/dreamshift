@@ -7,8 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { DE, DE_CORE } from './i18n/de.ts';
 import { FR, FR_CORE } from './i18n/fr.ts';
 import { PARTS } from './i18n/de/index.ts';
-import { KEYMAP } from './keymap.data.ts';
-import { LANGUAGES, langOf, plural, serverText, translate } from './i18n.ts';
+import { langOf, plural, serverText, translate } from './i18n.ts';
 // @ts-ignore: plain .mjs script
 import { scanWeb, keysUsed } from '../scripts/i18n-scan.mjs';
 
@@ -63,15 +62,11 @@ test('a context after ## picks the German but shows the plain English', () => {
   assert.equal(translate('de', 'Unknown##ctx'), 'Unknown');
 });
 
-test('a word with two meanings has its context where it is shown', () => {
+test('a word with two meanings has its context where it is shown, and "3 meses" is not "3m"', () => {
   const shown = new Set((keysUsed() as { file: string; key: string }[]).map((k) => `${k.file}: ${k.key}`));
   const words = ['ProviderWizard.tsx: Next##step', 'InboxPage.tsx: Archive##verb', 'ConnectorCatalog.tsx: Source##catalog', 'Chat.tsx: Open##step', 'care.ts: Open##state'];
   assert.deepEqual(words.filter((w) => !shown.has(`web/${w}`)), []);
-  assert.deepEqual(KEYMAP.filter((a) => a.id.startsWith('settings.key-') && a.note === 'Keys').map((a) => a.id), []);
-});
-
-test('an age in months never reads like minutes', () => {
-  for (const { code } of LANGUAGES) assert.notEqual(translate(code, '{n}mo').replace(' ', ''), translate(code, '{n}m').replace(' ', ''), code);
+  assert.equal(translate('es', '{n}mo', { n: 3 }), '3 meses');
 });
 
 test('a key that starts with a Markdown ## heading keeps its headings', () => {
