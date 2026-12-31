@@ -47,7 +47,8 @@ test('undo of an archive opens the question again on a chat with a schedule', as
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/archive`, {});
   card('Send the report?');
   store.updateTask(t.id, { status: 'input', pending: 'ask' });
-  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/archive`, {});
+  // A double tap on Archive: the second one closes nothing and must not lose what the first one closed.
+  for (let i = 0; i < 2; i++) await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/archive`, {});
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/restore`, { status: 'input', pending: 'ask', resume: false });
   const open = store.getEvents(t.id).filter((e) => e.kind === 'ask' && !e.answered && !e.closed).map((e) => (e as { question: string }).question);
   assert.deepEqual(open, ['Send the report?']);

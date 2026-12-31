@@ -811,7 +811,7 @@ export type Undo = {
    *  says so: Undo (`restore`, the phones' `unremind`) deletes that chat while the row is still the last one here and
    *  the chat still waits. Gone once used or with the next split. */
   split?: { task: string; row: string };
-  /** The cards Archive of a scheduled chat or Back to Bots closed: Undo opens them again. Gone once it leaves Archive. */
+  /** The cards Archive of a scheduled chat or Back to Bots closed: Undo and Restore open them again. Gone once it leaves Archive. */
   cards?: string[];
 };
 
@@ -882,7 +882,9 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (task.status === 'archived') {
     if (!wasArchived) task.archivedAt = now;
   } else delete task.archivedAt;
-  if (wasArchived && (task.status !== 'archived' || 'remindAt' in patch || wasOwner !== task.owner)) task.undo = undoWith(task, { sideReminder: undefined, stopped: undefined, cards: undefined });
+  if (wasArchived && (task.status !== 'archived' || 'remindAt' in patch || wasOwner !== task.owner)) task.undo = undoWith(task, { sideReminder: undefined, stopped: undefined });
+  // Not with a second Archive (a double tap): it closes no card and still has to leave the list for Undo.
+  if (wasArchived && task.status !== 'archived') task.undo = undoWith(task, { cards: undefined });
   if (!task.undo) delete task.undo;
   // Archiving a task with a schedule (or sending a standing Bot Back to Bots) puts its open cards away: the person
   // decided, and an archived workflow or idle Bot with an open card would stay under Needs input (viewOf in push.ts,
@@ -941,7 +943,7 @@ export function leaveArchiveByUndo(t: Task) {
   if (t.status === 'archived' && t.archivedAt && !t.sideOf) bringBackSideChats(t.id, t.archivedAt, true);
 }
 
-/** Undo of Archive or Back to Bots: the cards it closed are open again. */
+/** Undo of Archive or Back to Bots, and Restore: the cards it closed are open again. */
 export function reopenCards(t: Task) {
   for (const id of t.undo?.cards ?? []) patchEvent(t.id, id, { answered: undefined, closed: undefined });
   updateTask(t.id, { undo: undoWith(t, { cards: undefined }) });
