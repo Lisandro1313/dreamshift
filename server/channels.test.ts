@@ -450,6 +450,21 @@ test("a done card's button picks its next step, also while a question is open", 
   assert.equal((said as { text: string }).text, 'Publish the post');
 });
 
+test('a message dictated in the app reaches the messenger and the chat log once its words are ready', async () => {
+  const { _resetVoice, saveVoice } = await import('./voice.ts');
+  const { readChat } = await import('./chatlog.ts');
+  const { callApi } = await import('./tools.ts');
+  const said = 'Book the table for eight';
+  _resetVoice(async () => said);
+  // Send while the dictation is still written down: the reply goes with the recording, without its words.
+  const { id } = saveVoice(Buffer.concat([Buffer.from('RIFF0000WAVEfmt '), Buffer.alloc(28)]), null);
+  await callApi({ person: null, actor: { kind: 'system' } }, 'POST', `/api/tasks/${task.id}/reply`, { text: '', mode: 'continue', voice: id, voiceText: true });
+  await until('the words in the chat', () => store.getEvents(task.id).some((e) => e.kind === 'user' && e.text === said));
+  await settle();
+  assert.equal(sent.filter((m) => m.parts.join('') === `💻 In Dreamshift: ${said}`).length, 1, 'in the messenger, once');
+  assert.equal(readChat(null).filter((e) => e.from === 'person' && e.text === said).length, 1, 'in the chat log, once');
+});
+
 // Last in the file: what the delivered caption starts in the chat reaches no other test's count.
 test('a voice note that does not convert is a lost file: its caption and quote still arrive, the line names no size; a file over maxFile names it', async () => {
   sent.length = 0;

@@ -969,10 +969,15 @@ export function startChannels() {
       const fromMessenger = inboundNow.has(task.id) || startingFor.has(keyOf(person));
       remember(m.event.id);
       if (fromMessenger) return;
-      const text = m.event.text.trim();
-      if (!text) return;
-      appendChat(person, { at: m.event.at, from: 'person', text });
-      void say(person, `💻 In Dreamshift: ${text}`, [], { log: false });
+      const { at, text, voice } = m.event;
+      const mirror = (words: string) => {
+        if (!words) return;
+        appendChat(person, { at, from: 'person', text: words, ...(voice ? { voice: true } : {}) });
+        void say(person, `💻 In Dreamshift: ${words}`, [], { log: false });
+      };
+      // A voice message, or dictated and sent before its words were ready: it goes out with them, as in `inbound`.
+      if (voice) void voiceResult(voice.id).then((r) => mirror(joinVoice(text, r.text).trim()), () => {});
+      else mirror(text.trim());
       return;
     }
     // A scheduled run's own text stays in the task: a run reaches the chat only on purpose (POST /api/chat/send).
