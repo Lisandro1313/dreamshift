@@ -100,6 +100,27 @@ test('a short line right after an open question does not go out; a real text doe
   assert.equal(sent.at(-1)!.parts[0], 'Pasta it is.');
 });
 
+test('a chat that stops at a usage limit says so in the messenger, unless it goes on at once', async (t) => {
+  t.after(() => store.updateTask(task.id, { status: 'input', pending: null }));
+  const stop = async (text: string, goesOn = false) => {
+    sent.length = 0;
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    store.updateTask(task.id, { status: 'input', pending: 'limit' });
+    store.addEvent(task.id, { kind: 'status', text });
+    if (goesOn) store.updateTask(task.id, { status: 'working', pending: null });
+    t.mock.timers.tick(2000);
+    t.mock.timers.reset();
+    await settle();
+    return sent.map((m) => m.parts.join(''));
+  };
+  const limit = "You've hit your limit · resets 3pm. Switch the account or provider (⇧A) to go on.";
+  assert.deepEqual(await stop(limit), ["⚠️ You've hit your limit · resets 3pm. Switch the account or provider to go on."]);
+  assert.deepEqual(await stop(limit, true), [], 'another account took over');
+  store.addEvent(task.id, { kind: 'status', text: 'Trying again in 20 s (1/3).' });
+  await settle();
+  assert.deepEqual(sent, [], 'a chat that does not wait: its status rows stay in the app');
+});
+
 test('the question once more in the agent’s own words after the card does not go out either', async () => {
   sent.length = 0;
   const ask = addAsk({ question: 'Which humidifier?', options: [{ label: 'Send details' }, { label: 'Later' }] });

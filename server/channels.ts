@@ -988,6 +988,18 @@ export function startChannels() {
       else mirror(text.trim());
       return;
     }
+    // A chat that stops at a usage limit, an expired sign-in or no model says so only in a status row. It goes out like a
+    // notification (push.ts): after a moment, and only if the chat still waits, since another account may take over at once.
+    if (m.event.kind === 'status') {
+      if (task.pending !== 'limit') return;
+      const { id, text } = m.event;
+      remember(id);
+      setTimeout(() => {
+        // Without the app's key: there is no ⇧A in a messenger.
+        if (getTask(task.id)?.pending === 'limit') void say(person, `⚠️ ${ownWords(person, text).replace(' (⇧A)', '')}`);
+      }, 2000).unref();
+      return;
+    }
     // A scheduled run's own text stays in the task: a run reaches the chat only on purpose (POST /api/chat/send).
     // Once the person wrote to the run (an answer to its card goes on in its session), its text is the answer to them.
     const run = m.event.kind === 'assistant' ? task.freshRun : null;
